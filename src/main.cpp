@@ -168,10 +168,10 @@ class $modify(PlayLayer) {
         bool coinsTaken = false, drewHitboxes = false;
     };
 
-    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
+        bool init(GJGameLevel* level, bool dontCreateObjects) {
         hack::layoutLoaded = hack::layout;
         hack::cheated = false;
-        return PlayLayer::init(level, useReplay, dontCreateObjects);
+                return PlayLayer::init(level, dontCreateObjects);
     }
 
     void addObject(GameObject* object) {
