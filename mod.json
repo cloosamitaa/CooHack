@@ -1,17 +1,30 @@
 {
   "geode": "6.2.0",
-  "gd": { "win": "2.2091", "android": "2.2091", "mac": "2.2091", "ios": "2.2091" },
+  "gd": {
+    "win": "2.2091",
+    "android": "2.2091",
+    "mac": "2.2091",
+    "ios": "2.2091"
+  },
   "id": "coo.coohack",
   "name": "Coo Hack",
-  "version": "v1.0.0",
-  "developer": "Coo",
-  "description": "Mod menu. Press 0 to open.",
+  "version": "v1.1.0",
+  "developer": "cloosamitaa",
+  "description": "Mod menu (beta). Press 0 to open.",
   "settings": {
     "menu-key": {
       "type": "keybind",
       "name": "Open menu",
-      "default": ["Zero", "NumPad0"],
+      "default": [
+        "Zero",
+        "NumPad0"
+      ],
       "category": "universal"
     }
+  },
+  "resources": {
+    "files": [
+      "resources/*.png"
+    ]
   }
 }
