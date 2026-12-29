@@ -8,7 +8,7 @@
   },
   "id": "coo.coohack",
   "name": "Coo Hack",
-  "version": "v1.1.0",
+  "version": "v1.2.0",
   "developer": "cloosamitaa",
   "description": "Mod menu (beta). Press 0 to open.",
   "settings": {
@@ -20,6 +20,12 @@
         "NumPad0"
       ],
       "category": "universal"
+    },
+    "new-editor": {
+      "type": "bool",
+      "name": "New editor design",
+      "description": "Reopen the editor to apply.",
+      "default": true
     }
   },
   "resources": {

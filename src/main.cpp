@@ -1,4 +1,5 @@
 #include <Geode/Geode.hpp>
+#include <set>
 #include <Geode/loader/GameEvent.hpp>
 #include <Geode/loader/SettingV3.hpp>
 #include <Geode/ui/Popup.hpp>
@@ -10,31 +11,46 @@
 #include <Geode/modify/GameStatsManager.hpp>
 #include <Geode/modify/GJGameLevel.hpp>
 
+#include <Geode/Bindings.hpp>
+#include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/LevelInfoLayer.hpp>
+#include <Geode/modify/CreatorLayer.hpp>
+#include <Geode/modify/OptionsLayer.hpp>
+#include <Geode/modify/SecretLayer2.hpp>
+#include <Geode/modify/LevelPage.hpp>
+#include <Geode/modify/EditorUI.hpp>
+
 using namespace geode::prelude;
 
 namespace hack {
     bool noclip = false, noclipRun = false, hitboxes = false;
     bool layout = false, coins = false, icons = false;
+    bool shops = false, vaults = false, autoSong = false;
+    bool noTrail = false, noGlow = false, noShake = false;
+    bool vaultScope = false;
     int speed = 100;
     bool cheated = false;
     bool layoutLoaded = false;  // уровень загружен в режиме layout
 
-    bool* const flags[] = { &noclip, &noclipRun, &hitboxes, &layout, &coins, &icons };
-    char const* const keys[] = { "noclip", "noclip-run", "hitboxes", "layout", "coins", "icons" };
-    char const* const names[] = { "Noclip", "Noclip Run", "Show Hitboxes", "Show Layout", "Auto Coins", "Unlock Icons" };
+    bool* const flags[] = { &noclip, &noclipRun, &hitboxes, &layout, &coins, &icons,
+        &shops, &vaults, &autoSong, &noTrail, &noGlow, &noShake };
+    char const* const keys[] = { "noclip", "noclip-run", "hitboxes", "layout", "coins", "icons",
+        "shops", "vaults", "song", "no-trail", "no-glow", "no-shake" };
+    char const* const names[] = { "Noclip", "Noclip Run", "Show Hitboxes", "Show Layout", "Auto Coins", "Unlock Icons",
+        "Unlock Shops", "Unlock Vaults", "Auto Song", "No Wave Trail", "No Glow", "No Shake" };
 
     bool active() { return noclip || noclipRun || hitboxes || coins || layoutLoaded || speed != 100; }
     // Safe mode: пока есть читы, ничего не сохраняется
     bool blocked() { return PlayLayer::get() && (cheated || active()); }
 
     void save() {
-        for (int i = 0; i < 6; ++i) Mod::get()->setSavedValue(keys[i], *flags[i]);
+        for (int i = 0; i < 12; ++i) Mod::get()->setSavedValue(keys[i], *flags[i]);
         Mod::get()->setSavedValue("speed", speed);
     }
 }
 
 $on_mod(Loaded) {
-    for (int i = 0; i < 6; ++i) *hack::flags[i] = Mod::get()->getSavedValue<bool>(hack::keys[i], false);
+    for (int i = 0; i < 12; ++i) *hack::flags[i] = Mod::get()->getSavedValue<bool>(hack::keys[i], false);
     hack::speed = Mod::get()->getSavedValue<int>("speed", 100);
 }
 
@@ -43,21 +59,22 @@ class CooMenu : public Popup {
     CCLabelBMFont* m_speedLabel = nullptr;
 
     bool init() {
-        if (!Popup::init(280.f, 270.f)) return false;
+        if (!Popup::init(420.f, 280.f)) return false;
         this->setTitle("Coo Hack");
 
-        for (int i = 0; i < 6; ++i) {
-            float y = 80.f - 28.f * i;
+        for (int i = 0; i < 12; ++i) {
+            float x = i < 6 ? -185.f : 20.f;
+            float y = 80.f - 28.f * (i % 6);
             auto toggle = CCMenuItemToggler::createWithStandardSprites(
                 this, menu_selector(CooMenu::onToggle), .75f);
             toggle->toggle(*hack::flags[i]);
             toggle->setTag(i);
-            m_buttonMenu->addChildAtPosition(toggle, Anchor::Center, {-85.f, y});
+            m_buttonMenu->addChildAtPosition(toggle, Anchor::Center, {x, y});
 
             auto label = CCLabelBMFont::create(hack::names[i], "bigFont.fnt");
-            label->setScale(.5f);
+            label->setScale(.45f);
             label->setAnchorPoint({0.f, .5f});
-            m_mainLayer->addChildAtPosition(label, Anchor::Center, {-60.f, y});
+            m_mainLayer->addChildAtPosition(label, Anchor::Center, {x + 23.f, y});
         }
 
         m_speedLabel = CCLabelBMFont::create("", "bigFont.fnt");
@@ -85,7 +102,7 @@ class CooMenu : public Popup {
         int i = sender->getTag();
         *hack::flags[i] = !*hack::flags[i];
         hack::save();
-        if (i == 3 && PlayLayer::get()) {
+        if ((i == 3 || i == 10) && PlayLayer::get()) {
             Notification::create("Re-enter the level to apply", NotificationIcon::Info)->show();
         }
     }
@@ -132,7 +149,12 @@ class $modify(CooMenuLayer, MenuLayer) {
         auto version = Mod::get()->getVersion().toVString();
         if (Mod::get()->getSavedValue<std::string>("last-version", "") != version) {
             Mod::get()->setSavedValue("last-version", version);
-            Notification::create("CooHack updated to " + version, NotificationIcon::Success, 4.f)->show();
+            auto alert = FLAlertLayer::create(
+                "Successfully updated!",
+                "Coo Hack has been updated to the <cg>latest version</c> (" + version + ").",
+                "OK");
+            alert->m_scene = this;
+            alert->show();
         }
 
         auto menu = this->getChildByID("bottom-menu");
@@ -165,25 +187,27 @@ class $modify(PlayLayer) {
         CCLabelBMFont* deathLabel = nullptr;
         int deaths = 0;
         bool hit = false, wasHit = false;
-        bool coinsTaken = false, drewHitboxes = false;
+        bool coinsTaken = false, drewHitboxes = false, hidTrail = false;
     };
 
-        bool init(GJGameLevel* level, bool dontCreateObjects) {
+    bool init(GJGameLevel* level, bool dontCreateObjects) {
         hack::layoutLoaded = hack::layout;
         hack::cheated = false;
-                return PlayLayer::init(level, dontCreateObjects);
+        return PlayLayer::init(level, dontCreateObjects);
     }
 
     void addObject(GameObject* object) {
         auto type = object->m_objectType;
         if (hack::layoutLoaded) {
             int id = object->m_objectID;
-            // скоростные порталы, start pos и чекпоинт нужны для игры
-            bool keep = id == 31 || (id >= 200 && id <= 203) || id == 1334 || id == 2063;
-            if (!keep && (type == GameObjectType::Decoration || type == GameObjectType::Modifier
-                || object->m_isTrigger || object->m_isNoTouch)) return;
+            bool trigger = object->m_isTrigger || type == GameObjectType::Modifier;
+            // из триггеров убираются только цветовые
+            static const std::set<int> colors = {29, 30, 104, 105, 221, 717, 718, 743, 744, 899, 900, 915};
+            bool deco = type == GameObjectType::Decoration || object->m_isNoTouch;
+            if (trigger ? colors.contains(id) : (deco && id != 31 && id != 2063)) return;
             object->m_isHide = false;
         }
+        if (hack::noGlow) object->m_hasNoGlow = true;
         PlayLayer::addObject(object);
         if (type == GameObjectType::SecretCoin || type == GameObjectType::UserCoin) {
             m_fields->coins.push_back(static_cast<EffectGameObject*>(object));
@@ -228,6 +252,13 @@ class $modify(PlayLayer) {
             label->setString(fmt::format("Deaths: {}", m_fields->deaths).c_str());
         }
 
+        for (auto player : {m_player1, m_player2}) {
+            if (!player || !player->m_waveTrail) continue;
+            if (hack::noTrail) player->m_waveTrail->setVisible(false);
+            else if (m_fields->hidTrail) player->m_waveTrail->setVisible(true);
+        }
+        m_fields->hidTrail = hack::noTrail;
+
         if (!m_debugDrawNode) return;
         if (hack::hitboxes) {
             bool old = m_isDebugDrawEnabled;
@@ -269,6 +300,14 @@ class $modify(GJGameLevel) {
 };
 
 class $modify(GameStatsManager) {
+    int getStat(char const* key) {
+        int value = GameStatsManager::getStat(key);
+        return hack::vaultScope ? std::max(value, 51) : value;
+    }
+    bool isItemUnlocked(UnlockType type, int id) {
+        if (hack::vaults && type == UnlockType::GJItem && id >= 1 && id <= 4) return true;
+        return GameStatsManager::isItemUnlocked(type, id);
+    }
     void storeSecretCoin(char const* key) {
         if (!hack::blocked()) GameStatsManager::storeSecretCoin(key);
     }
@@ -285,10 +324,94 @@ class $modify(CCScheduler) {
 };
 
 class $modify(GameManager) {
+    bool getUGV(char const* key) {
+        if (GameManager::getUGV(key) || hack::vaultScope) return true;
+        std::string_view k = key;  // ключи четырёх магазинов
+        return hack::shops && (k == "11" || k == "20" || k == "34" || k == "35");
+    }
     bool isIconUnlocked(int id, IconType type) {
         return hack::icons || GameManager::isIconUnlocked(id, type);
     }
     bool isColorUnlocked(int id, UnlockType type) {
         return hack::icons || GameManager::isColorUnlocked(id, type);
+    }
+};
+
+class $modify(GJBaseGameLayer) {
+    void shakeCamera(float duration, float strength, float interval) {
+        if (!hack::noShake) GJBaseGameLayer::shakeCamera(duration, strength, interval);
+    }
+};
+
+class $modify(CooLevelInfo, LevelInfoLayer) {
+    void cooDownloadSong() {
+        if (!hack::autoSong || !m_songWidget) return;
+        auto button = m_songWidget->m_downloadBtn;
+        if (button && button->isVisible()) button->activate();
+    }
+    void levelDownloadFinished(GJGameLevel* level) {
+        LevelInfoLayer::levelDownloadFinished(level);
+        this->cooDownloadSong();
+    }
+    void onEnterTransitionDidFinish() {
+        LevelInfoLayer::onEnterTransitionDidFinish();
+        this->cooDownloadSong();
+    }
+};
+
+// пока открывается комната, игра считает условия входа выполненными
+struct VaultScope {
+    VaultScope() { hack::vaultScope = hack::vaults; }
+    ~VaultScope() { hack::vaultScope = false; }
+};
+class $modify(CreatorLayer) {
+    bool init() { VaultScope scope; return CreatorLayer::init(); }
+    void onSecretVault(CCObject* sender) { VaultScope scope; CreatorLayer::onSecretVault(sender); }
+    void onTreasureRoom(CCObject* sender) { VaultScope scope; CreatorLayer::onTreasureRoom(sender); }
+};
+class $modify(OptionsLayer) {
+    void onSecretVault(CCObject* sender) { VaultScope scope; OptionsLayer::onSecretVault(sender); }
+};
+class $modify(SecretLayer2) {
+    void onDoor(CCObject* sender) { VaultScope scope; SecretLayer2::onDoor(sender); }
+};
+class $modify(LevelPage) {
+    void addSecretDoor() { VaultScope scope; LevelPage::addSecretDoor(); }
+};
+
+class $modify(EditorUI) {
+    bool init(LevelEditorLayer* editorLayer) {
+        if (!EditorUI::init(editorLayer)) return false;
+        if (!Mod::get()->getSettingValue<bool>("new-editor")) return true;
+
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        ccColor3B accent = {90, 240, 255};
+
+        for (auto child : CCArrayExt<CCNode*>(this->getChildren())) {
+            if (auto bg = typeinfo_cast<CCSprite*>(child)) {
+                // тёмная панель поверх фона нижнего тулбара
+                if (bg->getScaledContentSize().width >= win.width * .9f && bg->getPositionY() < m_toolbarHeight) {
+                    auto size = bg->getContentSize();
+                    bg->addChild(CCLayerColor::create({18, 22, 48, 235}, size.width, size.height));
+                }
+            } else if (auto menu = typeinfo_cast<CCMenu*>(child)) {
+                for (auto item : CCArrayExt<CCNode*>(menu->getChildren())) {
+                    auto button = typeinfo_cast<CCMenuItemSpriteExtra*>(item);
+                    if (!button || menu->convertToWorldSpace(button->getPosition()).y < m_toolbarHeight + 10.f) continue;
+                    if (auto sprite = typeinfo_cast<CCSprite*>(button->getNormalImage())) sprite->setColor(accent);
+                }
+            }
+        }
+
+        auto line = CCLayerColor::create({90, 240, 255, 255}, win.width, 2.f);
+        line->setPosition({0.f, m_toolbarHeight});
+        this->addChild(line, 10);
+
+        auto title = CCLabelBMFont::create("COO EDITOR", "bigFont.fnt");
+        title->setScale(.3f);
+        title->setColor(accent);
+        title->setPosition({win.width / 2, m_toolbarHeight + 9.f});
+        this->addChild(title, 10);
+        return true;
     }
 };
